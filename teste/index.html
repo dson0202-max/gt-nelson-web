@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GT Nelson · teste da web</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="GT Nelson teste">
+<meta name="theme-color" content="#0e1e24">
+<style>
+  :root { --bg: #0e1e24; --panel: #13282e; --line: #25454d; --text: #eaf2ef; --muted: #93aeab; --accent: #f4b942; --ink: #14231f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 16px 16px 60px; max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 20px; color: var(--accent); margin: 4px 0 4px; }
+  p.m, small { color: var(--muted); }
+  label { display: block; font-size: 14px; margin: 10px 0 4px; color: var(--muted); }
+  input { width: 100%; padding: 10px 12px; font-size: 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+  .duas { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  button { margin: 12px 8px 0 0; padding: 12px 18px; font-size: 16px; border: 0; border-radius: 10px; background: var(--accent); color: var(--ink); font-weight: 700; cursor: pointer; }
+  button.sec { background: #2c4a55; color: #fff; }
+  button:disabled { opacity: .4; }
+  #etapa { margin-top: 18px; padding: 14px 16px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); display: none; }
+  #etapa b { color: var(--accent); }
+  #pergunta button { margin-top: 10px; }
+  video { width: 100%; max-height: 300px; background: #000; margin-top: 12px; border-radius: 10px; display: none; }
+  pre { white-space: pre-wrap; word-break: break-word; background: #081216; padding: 12px; border-radius: 10px; font-size: 13px; line-height: 1.45; min-height: 60px; }
+  details { margin-top: 10px; }
+  @media (max-width: 520px) { .duas { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<h1>GT Nelson IPTV · teste da versão web</h1>
+<p class="m">Confere, neste aparelho, o que a versão web vai conseguir tocar. Leva uns 10 minutos e faz perguntas no meio. Usuário e senha não saem deste aparelho e não aparecem no relatório.</p>
+
+<div id="form">
+  <label for="srv">Servidor</label>
+  <input id="srv" value="https://br90.net" autocomplete="off" autocapitalize="off">
+  <div class="duas">
+    <div><label for="usr">Usuário</label><input id="usr" autocomplete="off" autocapitalize="off"></div>
+    <div><label for="pwd">Senha</label><input id="pwd" type="password" autocomplete="off"></div>
+  </div>
+  <details>
+    <summary><small>Canais e filmes usados no teste (parte do nome)</small></summary>
+    <div class="duas">
+      <div><label for="c1">Canal comum</label><input id="c1" value="GLOBO SP"></div>
+      <div><label for="c2">Canal 1080 (o que travou no Chromecast)</label><input id="c2" value="PREMIERE"></div>
+      <div><label for="c3">Canal 4K</label><input id="c3" value="4K"></div>
+      <div><label for="f1">Filme com dois áudios</label><input id="f1" value="Odisseia"></div>
+    </div>
+  </details>
+  <button id="go">Começar</button>
+</div>
+
+<div id="etapa"><div id="etxt"></div><div id="pergunta"></div></div>
+<video id="vid" playsinline controls></video>
+
+<h1 style="margin-top:22px;font-size:16px">Relatório</h1>
+<pre id="out">Ainda não começou.</pre>
+<button id="copy" class="sec">Copiar relatório</button>
+<button id="volta" class="sec">Só o relatório de volta (dias depois)</button>
+
+<script src="mpegts.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (i) { return document.getElementById(i); };
+  var out = $('out'), vid = $('vid'), linhas = [], U = '', S = '', BASE = '', CAT = {};
+  var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  // ---------- relatório (usuário e senha nunca aparecem) ----------
+  // nos endereços (/live/usuário/senha/, username=, password=) sempre; solto no texto, só se tiver 4 letras ou mais
+  // (um usuário curto, como "ana", apagaria pedaços de palavras do relatório)
+  function mascara(t) {
+    t = String(t);
+    [[U, 'USUARIO'], [S, '***']].forEach(function (p) {
+      if (!p[0]) return;
+      [p[0], encodeURIComponent(p[0])].forEach(function (v) {
+        t = t.split('/' + v + '/').join('/' + p[1] + '/').split('=' + v + '&').join('=' + p[1] + '&').split('=' + v + ')').join('=' + p[1] + ')');
+        if (v.length >= 4) t = t.split(v).join(p[1]);
+      });
+    });
+    return t;
+  }
+  function log(t) { linhas.push(mascara(t)); out.textContent = linhas.join('\n'); }
+  function titulo(t) { log('\n== ' + t); }
+  function etapa(html) { $('etapa').style.display = 'block'; $('etxt').innerHTML = html; $('pergunta').innerHTML = ''; }
+  var espera = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  function comTempo(p, ms) { return Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej(new Error('tempo esgotado (' + ms / 1000 + ' s)')); }, ms); })]); }
+
+  // pergunta na tela; devolve o texto do botão escolhido
+  function pergunta(txt, ops) {
+    return new Promise(function (res) {
+      var p = $('pergunta');
+      p.innerHTML = '<p>' + txt + '</p>';
+      (ops || ['Sim', 'Não', 'Não sei']).forEach(function (o) {
+        var b = document.createElement('button'); b.textContent = o; b.className = o === 'Sim' || o === 'Tocar' || o === 'Continuar' ? '' : 'sec';
+        b.onclick = function () { p.innerHTML = ''; res(o); };
+        p.appendChild(b);
+      });
+    });
+  }
+  // o iPhone só deixa tocar com som depois de um toque: cada vídeo começa com um botão
+  function toqueParaTocar(o) { return pergunta(o + '<br><small>Toque em Tocar e olhe o vídeo abaixo.</small>', ['Tocar', 'Pular']); }
+
+  // ---------- endereços do painel ----------
+  function api(extra) { return BASE + '/player_api.php?username=' + encodeURIComponent(U) + '&password=' + encodeURIComponent(S) + (extra || ''); }
+  function json(extra, ms) {
+    var t0 = Date.now();
+    return comTempo(fetch(api(extra), { cache: 'no-store' }), ms || 60000).then(function (r) {
+      return r.text().then(function (t) {
+        if (/Attention Required|cf-chl|captcha/i.test(t)) throw new Error('o Cloudflare do servidor pediu captcha');
+        var j = JSON.parse(t);
+        return { j: j, ms: Date.now() - t0, kb: Math.round(t.length / 1024) };
+      });
+    });
+  }
+  function urlCanal(c) { return BASE + '/live/' + encodeURIComponent(U) + '/' + encodeURIComponent(S) + '/' + c.stream_id + '.ts'; }
+  function urlFilme(f) { return BASE + '/movie/' + encodeURIComponent(U) + '/' + encodeURIComponent(S) + '/' + f.stream_id + '.' + (f.container_extension || 'mp4'); }
+  function acha(lista, nome) {
+    var n = String(nome || '').toLowerCase().trim();
+    if (!n) return null;
+    return (lista || []).filter(function (x) { return String(x.name || '').toLowerCase().indexOf(n) >= 0; })[0] || null;
+  }
+
+  // ---------- 0. o aparelho ----------
+  function ambiente() {
+    titulo('Aparelho');
+    log('Navegador: ' + navigator.userAgent);
+    var inst = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+    log('Aberto como app instalado (Tela de Início / Instalar): ' + (inst ? 'sim' : 'não'));
+    log('Página: ' + location.origin + ' · tela ' + screen.width + 'x' + screen.height + ' · pixels por ponto ' + (window.devicePixelRatio || 1));
+    var MS = window.ManagedMediaSource || window.MediaSource || window.WebKitMediaSource;
+    log('Media Source: ' + (window.ManagedMediaSource ? 'ManagedMediaSource (iOS 17.1+)' : window.MediaSource ? 'MediaSource' : 'NÃO tem (o canal .ts não toca no navegador)'));
+    try { var f = mpegts.getFeatureList(); log('mpegts.js ' + (mpegts.version || '') + ': tocar ao vivo ' + (f.mseLivePlayback ? 'sim' : 'NÃO') + ' · HEVC ' + (f.mseH265Playback ? 'sim' : 'não')); } catch (e) { log('mpegts.js: ' + e.message); }
+    var tipos = { 'H.264': 'video/mp4; codecs="avc1.640028"', 'H.265 (HEVC)': 'video/mp4; codecs="hvc1.1.6.L150.B0"', 'AAC': 'audio/mp4; codecs="mp4a.40.2"', 'AC3 (Dolby)': 'audio/mp4; codecs="ac-3"', 'E-AC3 (Dolby+)': 'audio/mp4; codecs="ec-3"', 'MP3': 'audio/mpeg' };
+    var l = [];
+    for (var k in tipos) l.push(k + ' ' + (MS && MS.isTypeSupported && MS.isTypeSupported(tipos[k]) ? 'sim' : 'não'));
+    log('Media Source aceita: ' + l.join(' · '));
+    var v = document.createElement('video'), c = { '.mp4': 'video/mp4', '.mkv': 'video/x-matroska', '.webm': 'video/webm', 'HLS (.m3u8)': 'application/vnd.apple.mpegurl', '.ts': 'video/mp2t' }, l2 = [];
+    for (var k2 in c) l2.push(k2 + ' ' + (v.canPlayType(c[k2]) || 'não'));
+    log('<video> abre direto: ' + l2.join(' · '));
+    log('Trocar faixa de áudio pelo navegador (audioTracks): ' + ('audioTracks' in v ? 'sim' : 'NÃO'));
+    log('Janela flutuante (PiP): ' + (document.pictureInPictureEnabled || (v.webkitSupportsPresentationMode && v.webkitSupportsPresentationMode('picture-in-picture')) ? 'sim' : 'não'));
+  }
+
+  // ---------- 12. dados guardados (o iPhone apaga dados de sites sem uso) ----------
+  function memoria() {
+    titulo('Dados guardados neste navegador');
+    var agora = new Date(), p = null;
+    try { p = localStorage.getItem('gtn-teste-primeira'); if (!p) localStorage.setItem('gtn-teste-primeira', agora.toISOString()); } catch (e) { log('localStorage falhou: ' + e.message); }
+    log(p ? 'Primeira visita guardada: ' + new Date(p).toLocaleString('pt-BR') + ' (' + Math.round((agora - new Date(p)) / 86400000) + ' dia(s) atrás): os dados continuam' : 'Primeira visita neste navegador: agora. Abra de novo daqui a alguns dias e toque em "Só o relatório de volta".');
+    var pr = navigator.storage && navigator.storage.persisted ? navigator.storage.persisted() : Promise.resolve(null);
+    return pr.then(function (x) {
+      log('Armazenamento persistente: ' + (x === null ? 'não informado' : x ? 'sim' : 'não'));
+      if (x === false && navigator.storage.persist) return navigator.storage.persist().then(function (y) { log('Pedido de armazenamento persistente: ' + (y ? 'aceito' : 'recusado')); });
+    }).catch(function () {});
+  }
+
+  // ---------- 1. API e listas completas ----------
+  function listas() {
+    titulo('Servidor (API) e listas completas');
+    return json('', 20000).then(function (r) {
+      var ui = r.j.user_info || {};
+      log('login: ' + (ui.auth == 1 ? 'aceito' : 'RECUSADO') + ' em ' + r.ms + ' ms · conexões ' + (ui.active_cons || '?') + ' em uso de ' + (ui.max_connections || '?') + ' · formatos ' + JSON.stringify(ui.allowed_output_formats || []));
+      if (ui.auth != 1) throw new Error('login recusado');
+      var acoes = [['canais', 'get_live_streams'], ['filmes', 'get_vod_streams'], ['séries', 'get_series']];
+      var seq = Promise.resolve();
+      acoes.forEach(function (a) {
+        seq = seq.then(function () {
+          return json('&action=' + a[1], 90000).then(function (x) {
+            CAT[a[0]] = x.j || [];
+            log(a[0] + ': ' + (x.j || []).length + ' itens, ' + x.kb + ' KB em ' + (x.ms / 1000).toFixed(1) + ' s');
+          }).catch(function (e) { log(a[0] + ': FALHOU (' + e.message + ')'); CAT[a[0]] = []; });
+        });
+      });
+      return seq;
+    });
+  }
+
+  // ---------- 2. para onde o vídeo vai (http dentro de site https é bloqueado) ----------
+  function destino(nome, url) {
+    var ctrl = window.AbortController ? new AbortController() : null;
+    return comTempo(fetch(url, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined }), 20000).then(function (r) {
+      if (ctrl) ctrl.abort();
+      var fim = r.url ? new URL(r.url) : null;
+      log(nome + ': HTTP ' + r.status + ' · termina em ' + (fim ? fim.protocol.replace(':', '') + '://' + fim.host : '?') + (fim && fim.protocol === 'http:' ? '  ← HTTP: o navegador pode bloquear' : ''));
+    }).catch(function (e) { log(nome + ': a página não conseguiu seguir o endereço (' + e.message + '). O teste com o <video> abaixo é que vale.'); });
+  }
+  function redirecionamentos() {
+    titulo('Para onde o vídeo vai');
+    var c = (CAT.canais || [])[0], f = (CAT.filmes || []).filter(function (x) { return x.container_extension === 'mp4'; })[0] || (CAT.filmes || [])[0];
+    return (c ? destino('canal .ts', urlCanal(c)) : Promise.resolve()).then(function () { return f ? destino('filme .' + (f.container_extension || 'mp4'), urlFilme(f)) : null; });
+  }
+
+  // ---------- 3, 4, 5. canal ao vivo com mpegts.js ----------
+  var player = null;
+  function soltaPlayer() {
+    if (player) { try { player.pause(); player.unload(); player.detachMediaElement(); player.destroy(); } catch (e) {} player = null; }
+    vid.removeAttribute('src'); try { vid.load(); } catch (e) {}
+  }
+  function canal(rotulo, nome) {
+    titulo('Canal: ' + rotulo);
+    var c = acha(CAT.canais, nome);
+    if (!c) { log('nenhum canal com "' + nome + '" no nome'); return Promise.resolve(); }
+    log('canal: ' + c.name);
+    if (!mpegts.getFeatureList().mseLivePlayback) { log('este navegador não toca canal .ts (sem Media Source)'); return Promise.resolve(); }
+    etapa('<b>' + rotulo + '</b>: ' + c.name);
+    return toqueParaTocar('Vai tocar 30 segundos.').then(function (o) {
+      if (o === 'Pular') { log('pulado'); return; }
+      var info = null, erro = null, est = null, t0 = Date.now();
+      vid.style.display = 'block';
+      player = mpegts.createPlayer({ type: 'mpegts', isLive: true, url: urlCanal(c) }, { enableWorker: true, liveBufferLatencyChasing: true, lazyLoad: false });
+      player.on(mpegts.Events.MEDIA_INFO, function (m) { info = m; });
+      player.on(mpegts.Events.STATISTICS_INFO, function (s) { est = s; });
+      player.on(mpegts.Events.ERROR, function (tipo, det, inf) { erro = tipo + ' / ' + det + (inf && inf.msg ? ' (' + inf.msg + ')' : ''); });
+      player.attachMediaElement(vid);
+      player.load();
+      var pl = player.play();
+      if (pl && pl.catch) pl.catch(function (e) { erro = erro || 'play: ' + e.message; });
+      return espera(30000).then(function () {
+        var q = vid.getVideoPlaybackQuality ? vid.getVideoPlaybackQuality() : null;
+        log('tocou ' + Math.round(vid.currentTime) + ' s de vídeo em ' + Math.round((Date.now() - t0) / 1000) + ' s');
+        if (info) log('vídeo ' + (info.videoCodec || '?') + ' ' + (info.width || '?') + 'x' + (info.height || '?') + ' ' + (info.fps ? Math.round(info.fps) + ' qps' : '') + ' · áudio ' + (info.audioCodec || 'nenhum') + (info.audioChannelCount ? ' ' + info.audioChannelCount + ' canais' : ''));
+        if (q) log('quadros mostrados ' + q.totalVideoFrames + ', perdidos ' + q.droppedVideoFrames);
+        if (est) log('velocidade ' + Math.round(est.speed || 0) + ' KB/s');
+        if (erro) log('ERRO: ' + erro);
+        return pergunta('A imagem andou normal?').then(function (a) {
+          log('imagem andando (você): ' + a);
+          return pergunta('Saiu som?');
+        }).then(function (a) { log('som (você): ' + a); });
+      });
+    }).then(function () { soltaPlayer(); return espera(2500); });   // solta a conexão antes da próxima (o painel tem 2)
+  }
+
+  // ---------- 6, 7, 8, 9. filmes no <video> ----------
+  function filme(rotulo, f, extra) {
+    titulo('Filme: ' + rotulo);
+    if (!f) { log('não achei um filme para este teste'); return Promise.resolve(); }
+    log('filme: ' + f.name + ' (.' + (f.container_extension || '?') + ')' + (extra ? ' · ' + extra : ''));
+    etapa('<b>' + rotulo + '</b>: ' + f.name);
+    return toqueParaTocar('Vai tocar uns 15 segundos e depois pular para o meio.').then(function (o) {
+      if (o === 'Pular') { log('pulado'); return; }
+      vid.style.display = 'block';
+      return new Promise(function (res) {
+        var fim = false, t0 = Date.now();
+        var acaba = function (m) { if (fim) return; fim = true; if (m) log(m); res(); };
+        vid.onerror = function () { var c = vid.error ? vid.error.code : '?'; acaba('NÃO abriu (' + ({ 1: 'abortado', 2: 'erro de rede', 3: 'erro ao decodificar', 4: 'formato não suportado' }[c] || 'erro ' + c) + ')'); };
+        vid.onloadedmetadata = function () {
+          log('abriu em ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s · ' + (vid.videoWidth ? vid.videoWidth + 'x' + vid.videoHeight : 'SEM imagem') + ' · ' + Math.round(vid.duration / 60) + ' min');
+          var a = vid.audioTracks, tx = vid.textTracks;
+          log('faixas de áudio vistas pelo navegador: ' + (a ? a.length : 'o navegador não informa') + ' · legendas: ' + (tx ? tx.length : '?'));
+          espera(12000).then(function () {
+            var antes = vid.currentTime;
+            vid.currentTime = Math.max(1, vid.duration / 2);
+            var t1 = Date.now();
+            return espera(8000).then(function () {
+              log('pulo para o meio: ' + (vid.currentTime > vid.duration / 2 + 1 ? 'voltou a tocar' : 'NÃO andou') + ' (' + Math.round(antes) + ' s → ' + Math.round(vid.currentTime) + ' s)');
+            });
+          }).then(function () { acaba(); });
+        };
+        setTimeout(function () { acaba('sem resposta em 40 s'); }, 40000);
+        vid.src = urlFilme(f);
+        var p = vid.play(); if (p && p.catch) p.catch(function () {});
+      }).then(function () {
+        if (vid.error || !vid.duration) return;
+        return pergunta('Imagem e som saíram certos?', ['Sim', 'Só imagem', 'Só som', 'Não']).then(function (a) {
+          log('imagem e som (você): ' + a);
+          var a2 = vid.audioTracks;
+          if (a2 && a2.length > 1) {
+            for (var i = 0; i < a2.length; i++) a2[i].enabled = i === 1;
+            return espera(1500).then(function () { return pergunta('Troquei para o 2º áudio. O idioma mudou?'); }).then(function (r) { log('troca de áudio (você): ' + r); });
+          }
+        });
+      });
+    }).then(function () { vid.onloadedmetadata = vid.onerror = null; vid.pause(); vid.removeAttribute('src'); try { vid.load(); } catch (e) {} return espera(2500); });
+  }
+  // procura um filme com áudio Dolby nos mais recentes (pela ficha do painel)
+  function achaDolby() {
+    var l = (CAT.filmes || []).slice().sort(function (a, b) { return (+b.added || 0) - (+a.added || 0); }).slice(0, 25), i = 0;
+    function prox() {
+      if (i >= l.length) return Promise.resolve(null);
+      var f = l[i++];
+      return json('&action=get_vod_info&vod_id=' + f.stream_id, 20000).then(function (x) {
+        var au = (x.j && x.j.info && x.j.info.audio) || {};
+        if (/^(e?ac-?3|eac3|ac3)$/i.test(au.codec_name || '')) return { f: f, a: au.codec_name + (au.channels ? ' ' + au.channels + ' canais' : '') };
+        return prox();
+      }).catch(prox);
+    }
+    return prox();
+  }
+  function vlc(f) {
+    if (!ios || !f) return Promise.resolve();
+    titulo('Abrir no VLC (iPhone)');
+    etapa('<b>Abrir no VLC</b>: ' + f.name + '<br><a href="vlc-x-callback://x-callback-url/stream?url=' + encodeURIComponent(urlFilme(f)) + '" style="color:#f4b942">Toque aqui para abrir no VLC</a><br><small>Depois volte para esta página.</small>');
+    return pergunta('Abriu no VLC e tocou com som?', ['Sim', 'Não', 'Não tenho o VLC']).then(function (a) { log('VLC (você): ' + a); });
+  }
+  function iphone() {
+    if (!ios) return Promise.resolve();
+    titulo('iPhone: tela cheia, janela flutuante e tela bloqueada');
+    var f = (CAT.filmes || []).filter(function (x) { return x.container_extension === 'mp4'; })[0];
+    if (!f) return Promise.resolve();
+    etapa('<b>Testes de uso</b> com ' + f.name);
+    return toqueParaTocar('Vai tocar um filme. Use os botões do próprio vídeo.').then(function (o) {
+      if (o === 'Pular') { log('pulado'); return; }
+      vid.style.display = 'block'; vid.src = urlFilme(f); var p = vid.play(); if (p && p.catch) p.catch(function () {});
+      return pergunta('Toque no botão de tela cheia do vídeo e gire o celular. Ficou em tela cheia, deitado?').then(function (a) { log('tela cheia e girar (você): ' + a); return pergunta('Saia da tela cheia e use o botão de janela flutuante (ou volte para a Tela de Início com o vídeo tocando). Ficou numa janela flutuante?'); })
+        .then(function (a) { log('janela flutuante (você): ' + a); return pergunta('Bloqueie a tela por uns 10 s e desbloqueie. O som continuou com a tela bloqueada?'); })
+        .then(function (a) { log('tela bloqueada (você): ' + a); });
+    }).then(function () { vid.pause(); vid.removeAttribute('src'); try { vid.load(); } catch (e) {} });
+  }
+
+  // ---------- a sequência ----------
+  $('go').onclick = function () {
+    U = $('usr').value.trim(); S = $('pwd').value; BASE = $('srv').value.trim().replace(/\/+$/, '');
+    if (!U || !S || !BASE) { out.textContent = 'Preencha servidor, usuário e senha.'; return; }
+    if (location.protocol === 'https:' && /^http:/.test(BASE)) { log('Aviso: servidor em http dentro de um site https costuma ser bloqueado. Use https://.'); }
+    $('form').style.display = 'none'; linhas = [];
+    ambiente();
+    memoria().then(listas).then(redirecionamentos)
+      .then(function () { return canal('canal comum', $('c1').value); })
+      .then(function () { return canal('canal 1080', $('c2').value); })
+      .then(function () { return canal('canal 4K (HEVC)', $('c3').value); })
+      .then(function () { var f = (CAT.filmes || []).filter(function (x) { return x.container_extension === 'mp4'; })[0]; return filme('MP4', f); })
+      .then(function () { var f = (CAT.filmes || []).filter(function (x) { return x.container_extension === 'mkv'; })[0]; return filme('MKV', f); })
+      .then(function () { return filme('dois áudios', acha(CAT.filmes, $('f1').value)); })
+      .then(function () { etapa('Procurando um filme com áudio Dolby...'); return achaDolby(); })
+      .then(function (d) { return d ? filme('áudio Dolby', d.f, d.a) : (titulo('Filme: áudio Dolby'), log('nenhum dos 25 filmes mais recentes tem áudio Dolby na ficha'), null); })
+      .then(function () { return vlc((CAT.filmes || []).filter(function (x) { return x.container_extension === 'mkv'; })[0]); })
+      .then(iphone)
+      .catch(function (e) { log('\nPAROU: ' + e.message); })
+      .then(function () {
+        soltaPlayer();
+        etapa('<b>Fim.</b> Toque em Copiar relatório e cole no chat.' + (ios ? '<br><small>Se ainda não fez: no Safari, toque em Compartilhar › Adicionar à Tela de Início, abra por lá e rode de novo, para testar como app instalado.</small>' : ''));
+        log('\nFim.');
+      });
+  };
+  $('volta').onclick = function () { linhas = []; ambiente(); memoria().then(function () { log('\nFim.'); }); };
+  $('copy').onclick = function () {
+    var t = out.textContent, b = this;
+    var ok = function () { var o = b.textContent; b.textContent = 'Copiado'; setTimeout(function () { b.textContent = o; }, 1500); };
+    var velho = function () { var ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); ok(); } catch (e) {} document.body.removeChild(ta); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok, velho); else velho();
+  };
+})();
+</script>
+</body>
+</html>
