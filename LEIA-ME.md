@@ -2,6 +2,7 @@
 
 Versão web do app para uso próprio (notebook Windows e iPhone), fora do site oficial. Decisão do dono (27/11/2026): publicada no GitHub Pages, num repositório próprio e público (`dson0202-max/gt-nelson-web`); não tem problema se alguém achar o link. O login do servidor fica só no navegador de quem usa. `robots.txt` e `noindex` pedem aos buscadores que não listem.
 
+- `app/`: o app (versão para computador, `src/web/`), gerado pelo `tools/publicar-web.sh` a cada publicação. Não fica no git. A raiz do site leva para ele.
 - `teste/`: página de teste, antes de construir o app.
   - Aparelho: Media Source, codecs, faixas de áudio, janela flutuante.
   - Dados guardados.
